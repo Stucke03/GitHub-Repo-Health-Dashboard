@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitHub Repo Health Dashboard — README, CI & Issue Response Scorer</title>
+  <meta name="description" content="Analyze any public GitHub repository using the GitHub REST API to score README quality, CI/CD workflow reliability, and issue response time." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <div>
+          <span class="brand-title">Repo Health</span>
+          <span class="brand-subtitle">GitHub API Diagnostics</span>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div id="rateLimitBadge" class="rate-badge" title="GitHub REST API rate limit remaining">
+          <span class="rate-dot" aria-hidden="true"></span>
+          <span id="rateLimitText">API: 60/60</span>
+        </div>
+        <button id="tokenBtn" class="btn btn-ghost btn-sm" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="tokenBtnLabel">Add Token</span>
+        </button>
+        <button id="themeToggle" class="btn btn-ghost btn-icon" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <svg id="themeIconSun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5" />
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" stroke-linecap="round"/>
+          </svg>
+          <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="search-section" aria-label="Repository lookup">
+      <div class="search-header">
+        <h1>GitHub Repository Health Dashboard</h1>
+        <p class="search-desc">
+          Score any public repository across <strong>README quality</strong>, <strong>CI workflow status</strong>, and <strong>issue response time</strong> using live GitHub REST API telemetry.
+        </p>
+      </div>
+
+      <form id="repoForm" class="search-form" novalidate>
+        <div class="input-wrapper">
+          <svg class="input-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <path d="M21 21l-4.35-4.35" stroke-linecap="round" />
+          </svg>
+          <input
+            id="repoInput"
+            type="text"
+            class="search-input"
+            placeholder="Enter owner/repo or GitHub URL (e.g. vitejs/vite)"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Repository owner and name or URL"
+          />
+        </div>
+        <button id="analyzeBtn" type="submit" class="btn btn-primary">
+          <span id="analyzeBtnText">Analyze Repo</span>
+        </button>
+      </form>
+
+      <div class="presets-row">
+        <span class="presets-label">Try:</span>
+        <button type="button" class="preset-chip" data-repo="vitejs/vite">vitejs/vite</button>
+        <button type="button" class="preset-chip" data-repo="facebook/react">facebook/react</button>
+        <button type="button" class="preset-chip" data-repo="fastapi/fastapi">fastapi/fastapi</button>
+        <button type="button" class="preset-chip" data-repo="Stucke03/Portfolio">Stucke03/Portfolio</button>
+        <button type="button" class="preset-chip" data-repo="Stucke03/GitHub-Repo-Health-Dashboard">This Repo</button>
+      </div>
+
+      <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="dashboardContent" class="dashboard-content" aria-label="Health analysis results">
+      <!-- Overview Hero Card -->
+      <div class="card overview-card">
+        <div class="overview-left">
+          <div class="repo-title-row">
+            <a id="repoLink" href="#" target="_blank" rel="noopener noreferrer" class="repo-name">vitejs/vite</a>
+            <span id="repoVisibility" class="meta-tag">Public</span>
+            <span id="demoModeBadge" class="meta-tag meta-tag-warn hidden">Sample Snapshot</span>
+          </div>
+          <p id="repoDescription" class="repo-description">Next generation frontend tooling. It's fast!</p>
+
+          <div class="repo-meta-grid">
+            <div class="meta-item">
+              <span class="meta-label">Stars</span>
+              <span id="metaStars" class="meta-value mono">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Forks</span>
+              <span id="metaForks" class="meta-value mono">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Open Issues</span>
+              <span id="metaOpenIssues" class="meta-value mono">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">License</span>
+              <span id="metaLicense" class="meta-value">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Language</span>
+              <span id="metaLanguage" class="meta-value">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Last Push</span>
+              <span id="metaLastPush" class="meta-value">—</span>
+            </div>
+          </div>
+
+          <div class="overview-actions">
+            <button id="exportJsonBtn" type="button" class="btn btn-secondary btn-sm">Export JSON</button>
+            <button id="exportMdBtn" type="button" class="btn btn-secondary btn-sm">Copy Markdown Report</button>
+            <button id="shareLinkBtn" type="button" class="btn btn-ghost btn-sm">Copy Share Link</button>
+          </div>
+        </div>
+
+        <div class="overview-right">
+          <div class="gauge-wrapper">
+            <svg class="score-gauge" viewBox="0 0 140 140" aria-label="Overall health score gauge">
+              <circle class="gauge-track" cx="70" cy="70" r="56" />
+              <circle id="gaugeProgress" class="gauge-progress" cx="70" cy="70" r="56" stroke-dasharray="351.86" stroke-dashoffset="351.86" />
+            </svg>
+            <div class="gauge-center">
+              <span id="overallScore" class="gauge-number mono">—</span>
+              <span id="overallGrade" class="gauge-grade">—</span>
+            </div>
+          </div>
+
+          <div class="pillar-summary-list">
+            <div class="pillar-summary-item">
+              <div class="pillar-summary-head">
+                <span>README Quality <small>(35%)</small></span>
+                <span id="summaryReadmeScore" class="mono">—</span>
+              </div>
+              <div class="progress-track"><div id="summaryReadmeBar" class="progress-fill" style="width: 0%"></div></div>
+            </div>
+            <div class="pillar-summary-item">
+              <div class="pillar-summary-head">
+                <span>CI / Workflows <small>(35%)</small></span>
+                <span id="summaryCiScore" class="mono">—</span>
+              </div>
+              <div class="progress-track"><div id="summaryCiBar" class="progress-fill" style="width: 0%"></div></div>
+            </div>
+            <div class="pillar-summary-item">
+              <div class="pillar-summary-head">
+                <span>Issue Response <small>(30%)</small></span>
+                <span id="summaryIssueScore" class="mono">—</span>
+              </div>
+              <div class="progress-track"><div id="summaryIssueBar" class="progress-fill" style="width: 0%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Three Pillars Grid -->
+      <div class="pillars-grid">
+        <!-- Pillar 1: README Quality -->
+        <article class="card pillar-card" aria-labelledby="readmeHeading">
+          <div class="pillar-header">
+            <div>
+              <h2 id="readmeHeading">README Quality</h2>
+              <p class="pillar-subtitle">Documentation structure & onboarding clarity</p>
+            </div>
+            <span id="readmeScoreBadge" class="score-pill mono">—/100</span>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-box">
+              <span class="stat-label">Word Count</span>
+              <span id="readmeWords" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Sections</span>
+              <span id="readmeSections" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Code Blocks</span>
+              <span id="readmeCodeBlocks" class="stat-val mono">—</span>
+            </div>
+          </div>
+
+          <ul id="readmeChecklist" class="checklist" aria-label="README quality checks"></ul>
+        </article>
+
+        <!-- Pillar 2: CI Status -->
+        <article class="card pillar-card" aria-labelledby="ciHeading">
+          <div class="pillar-header">
+            <div>
+              <h2 id="ciHeading">CI / Workflow Status</h2>
+              <p class="pillar-subtitle">GitHub Actions reliability & recent runs</p>
+            </div>
+            <span id="ciScoreBadge" class="score-pill mono">—/100</span>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-box">
+              <span class="stat-label">Pass Rate</span>
+              <span id="ciPassRate" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Workflows</span>
+              <span id="ciWorkflowCount" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Avg Duration</span>
+              <span id="ciAvgDuration" class="stat-val mono">—</span>
+            </div>
+          </div>
+
+          <div class="subsection-label">Recent Runs (newest first)</div>
+          <div id="ciRunsStrip" class="ci-runs-strip" aria-label="Recent workflow runs"></div>
+          <ul id="ciRunsList" class="runs-list"></ul>
+        </article>
+
+        <!-- Pillar 3: Issue Response Time -->
+        <article class="card pillar-card" aria-labelledby="issueHeading">
+          <div class="pillar-header">
+            <div>
+              <h2 id="issueHeading">Issue Response Time</h2>
+              <p class="pillar-subtitle">Maintainer responsiveness & triage velocity</p>
+            </div>
+            <span id="issueScoreBadge" class="score-pill mono">—/100</span>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-box">
+              <span class="stat-label">Median Response</span>
+              <span id="issueMedianResponse" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Median Close</span>
+              <span id="issueMedianClose" class="stat-val mono">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Response Rate</span>
+              <span id="issueResponseRate" class="stat-val mono">—</span>
+            </div>
+          </div>
+
+          <div class="subsection-label">Sampled Recent Issues</div>
+          <ul id="issueSampleList" class="issues-list"></ul>
+        </article>
+      </div>
+
+      <!-- Recommendations Panel -->
+      <section class="card recommendations-card" aria-labelledby="recHeading">
+        <div class="section-head">
+          <div>
+            <h2 id="recHeading">Actionable Recommendations</h2>
+            <p class="pillar-subtitle">Highest-impact improvements based on current telemetry</p>
+          </div>
+          <span id="recCountBadge" class="meta-tag">0 items</span>
+        </div>
+        <ul id="recommendationsList" class="recommendations-list"></ul>
+      </section>
+
+      <!-- Session Comparison Table -->
+      <section class="card comparison-card" aria-labelledby="compareHeading">
+        <div class="section-head">
+          <div>
+            <h2 id="compareHeading">Analyzed Repositories Comparison</h2>
+            <p class="pillar-subtitle">Click any row to switch back, or analyze more repos to compare side-by-side</p>
+          </div>
+          <button id="clearHistoryBtn" type="button" class="btn btn-ghost btn-sm">Clear List</button>
+        </div>
+        <div class="table-scroll">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th>Repository</th>
+                <th>Overall</th>
+                <th>Grade</th>
+                <th>README</th>
+                <th>CI Status</th>
+                <th>Issue Response</th>
+                <th>Median Resp.</th>
+              </tr>
+            </thead>
+            <tbody id="comparisonBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Built for <a href="https://github.com/Stucke03/GitHub-Repo-Health-Dashboard" target="_blank" rel="noopener noreferrer">Stucke03/GitHub-Repo-Health-Dashboard</a></span>
+      <span>Client-side only · Uses public GitHub REST API v3</span>
+    </div>
+  </footer>
+
+  <!-- Optional PAT Modal -->
+  <dialog id="tokenDialog" class="modal-dialog" aria-labelledby="tokenDialogTitle">
+    <form method="dialog" class="modal-content">
+      <div class="modal-header">
+        <h2 id="tokenDialogTitle">GitHub Personal Access Token (Optional)</h2>
+        <button id="closeTokenDialog" type="button" class="btn btn-ghost btn-icon" aria-label="Close modal">✕</button>
+      </div>
+      <p class="modal-body-text">
+        Unauthenticated requests are limited to <strong>60/hour</strong> by GitHub. Adding a read-only Personal Access Token (no scopes needed for public repos) raises your limit to <strong>5,000/hour</strong>.
+      </p>
+      <p class="modal-note">
+        Your token is stored only in your browser's <code>sessionStorage</code> and sent directly to <code>api.github.com</code>.
+      </p>
+      <label class="field-label" for="patInput">Personal Access Token</label>
+      <input id="patInput" type="password" class="search-input modal-input" placeholder="ghp_... or github_pat_..." autocomplete="off" />
+      <div class="modal-actions">
+        <button id="clearPatBtn" type="button" class="btn btn-ghost btn-sm">Remove Token</button>
+        <button id="savePatBtn" type="button" class="btn btn-primary btn-sm">Save to Session</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

@@ -83,6 +83,36 @@ export async function fetchGitHubJson(path, { allow404 = false, onRateLimit } = 
   return res.json();
 }
 
+export async function fetchUserPublicRepos(username, { onRateLimit } = {}) {
+  const repos = [];
+  const maxPages = 3; // Up to 300 public repositories while staying rate-limit friendly
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    const batch = await fetchGitHubJson(
+      `/users/${encodeURIComponent(username)}/repos?type=public&sort=updated&per_page=100&page=${page}`,
+      { onRateLimit }
+    );
+
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    for (const item of batch) {
+      repos.push({
+        name: item.name,
+        fullName: item.full_name,
+        description: item.description || '',
+        language: item.language || '',
+        stars: item.stargazers_count || 0,
+        forks: item.forks_count || 0,
+        updatedAt: item.pushed_at || item.updated_at,
+        archived: Boolean(item.archived),
+        fork: Boolean(item.fork)
+      });
+    }
+    if (batch.length < 100) break;
+  }
+
+  return repos;
+}
+
 export async function fetchRepoHealthReport(owner, repo, { onRateLimit } = {}) {
   const repoMeta = await fetchGitHubJson(`/repos/${owner}/${repo}`, { onRateLimit });
 

@@ -66,14 +66,14 @@
             id="repoInput"
             type="text"
             class="search-input"
-            placeholder="Enter owner/repo or GitHub URL (e.g. vitejs/vite)"
+            placeholder="Enter owner/repo, username, or GitHub URL (e.g. Stucke03 or vitejs/vite)"
             autocomplete="off"
             spellcheck="false"
-            aria-label="Repository owner and name or URL"
+            aria-label="Repository owner and name, username, or GitHub URL"
           />
         </div>
         <button id="analyzeBtn" type="submit" class="btn btn-primary">
-          <span id="analyzeBtnText">Analyze Repo</span>
+          <span id="analyzeBtnText">Analyze</span>
         </button>
       </form>
 
@@ -82,11 +82,31 @@
         <button type="button" class="preset-chip" data-repo="vitejs/vite">vitejs/vite</button>
         <button type="button" class="preset-chip" data-repo="facebook/react">facebook/react</button>
         <button type="button" class="preset-chip" data-repo="fastapi/fastapi">fastapi/fastapi</button>
-        <button type="button" class="preset-chip" data-repo="Stucke03/Portfolio">Stucke03/Portfolio</button>
+        <button type="button" class="preset-chip" data-repo="Stucke03">@Stucke03 (all repos)</button>
         <button type="button" class="preset-chip" data-repo="Stucke03/GitHub-Repo-Health-Dashboard">This Repo</button>
       </div>
 
       <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="userReposPanel" class="card user-repos-panel hidden" aria-label="Public repositories for user">
+      <div class="user-repos-header">
+        <div>
+          <h2 id="userReposTitle">Public Repositories</h2>
+          <p id="userReposSubtitle" class="pillar-subtitle">Select a repository to run health diagnostics</p>
+        </div>
+        <div class="user-repos-controls">
+          <input
+            id="userReposFilter"
+            type="search"
+            class="user-repos-filter"
+            placeholder="Filter by name or language..."
+            aria-label="Filter user repositories"
+          />
+          <button id="closeUserReposBtn" type="button" class="btn btn-ghost btn-sm">Hide</button>
+        </div>
+      </div>
+      <div id="userReposGrid" class="user-repos-grid"></div>
     </section>
 
     <section id="dashboardContent" class="dashboard-content" aria-label="Health analysis results">

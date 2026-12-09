@@ -1,5 +1,6 @@
 import {
   parseRepoInput,
+  parseSearchInput,
   formatCompactNumber,
   formatDuration,
   formatHours,
@@ -7,6 +8,7 @@ import {
 } from './scoring.js';
 import {
   fetchRepoHealthReport,
+  fetchUserPublicRepos,
   getSampleReport,
   getStoredToken,
   setStoredToken
@@ -17,6 +19,8 @@ const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 56; // 351.86
 const state = {
   currentReport: null,
   history: [],
+  userRepos: [],
+  activeUsername: null,
   isLoading: false
 };
 
@@ -28,6 +32,13 @@ const els = {
   statusBanner: document.getElementById('statusBanner'),
   rateLimitBadge: document.getElementById('rateLimitBadge'),
   rateLimitText: document.getElementById('rateLimitText'),
+
+  userReposPanel: document.getElementById('userReposPanel'),
+  userReposTitle: document.getElementById('userReposTitle'),
+  userReposSubtitle: document.getElementById('userReposSubtitle'),
+  userReposFilter: document.getElementById('userReposFilter'),
+  closeUserReposBtn: document.getElementById('closeUserReposBtn'),
+  userReposGrid: document.getElementById('userReposGrid'),
 
   tokenBtn: document.getElementById('tokenBtn'),
   tokenBtnLabel: document.getElementById('tokenBtnLabel'),
@@ -314,6 +325,106 @@ function renderComparisonTable() {
   }
 }
 
+async function handleSearch(rawInput, { updateUrl = true } = {}) {
+  const target = parseSearchInput(rawInput);
+  if (!target) {
+    showStatus('Please enter a valid repository (e.g. "vitejs/vite"), username (e.g. "Stucke03"), or GitHub URL.', 'error');
+    return;
+  }
+
+  if (target.type === 'user') {
+    await loadUserRepos(target.username, { updateUrl });
+  } else {
+    await analyzeRepository(`${target.owner}/${target.repo}`, { updateUrl });
+  }
+}
+
+async function loadUserRepos(username, { updateUrl = true } = {}) {
+  if (state.isLoading) return;
+  state.isLoading = true;
+  els.analyzeBtn.disabled = true;
+  els.analyzeBtnText.textContent = 'Loading...';
+  showStatus(`Fetching public repositories for @${username}...`, 'loading');
+
+  try {
+    const repos = await fetchUserPublicRepos(username, { onRateLimit: updateRateLimit });
+    state.activeUsername = username;
+    state.userRepos = repos;
+    els.userReposFilter.value = '';
+    els.userReposTitle.textContent = `@${username} — Public Repositories (${repos.length})`;
+    els.userReposSubtitle.textContent = repos.length > 0
+      ? 'Select any repository below to run health diagnostics'
+      : 'No public repositories found for this account';
+    els.userReposPanel.classList.remove('hidden');
+    renderUserReposGrid();
+    hideStatus();
+
+    if (updateUrl) {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('repo');
+      nextUrl.searchParams.set('user', username);
+      window.history.replaceState({}, '', nextUrl.toString());
+    }
+  } catch (err) {
+    const msg = err.status === 404
+      ? `GitHub user or organization "${username}" was not found.`
+      : (err.message || 'Failed to fetch public repositories.');
+    showStatus(msg, err.code === 'RATE_LIMIT' ? 'warn' : 'error');
+  } finally {
+    state.isLoading = false;
+    els.analyzeBtn.disabled = false;
+    els.analyzeBtnText.textContent = 'Analyze';
+  }
+}
+
+function renderUserReposGrid() {
+  const query = els.userReposFilter.value.trim().toLowerCase();
+  const filtered = state.userRepos.filter((r) => {
+    if (!query) return true;
+    return (
+      r.name.toLowerCase().includes(query) ||
+      r.language.toLowerCase().includes(query) ||
+      r.description.toLowerCase().includes(query)
+    );
+  });
+
+  els.userReposGrid.innerHTML = '';
+  if (filtered.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'pillar-subtitle';
+    empty.textContent = state.userRepos.length === 0
+      ? 'This user has no public repositories.'
+      : 'No repositories match your filter.';
+    els.userReposGrid.appendChild(empty);
+    return;
+  }
+
+  for (const repo of filtered) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'user-repo-item';
+    if (state.currentReport?.fullName?.toLowerCase() === repo.fullName.toLowerCase()) {
+      btn.classList.add('is-selected');
+    }
+    btn.innerHTML = `
+      <div>
+        <div class="user-repo-name">${escapeHtml(repo.name)}${repo.fork ? ' · fork' : ''}${repo.archived ? ' · archived' : ''}</div>
+        <p class="user-repo-desc">${escapeHtml(repo.description || 'No description')}</p>
+      </div>
+      <div class="user-repo-meta">
+        <span>${escapeHtml(repo.language || 'N/A')}</span>
+        <span>★ ${formatCompactNumber(repo.stars)}</span>
+        <span>Updated ${formatRelativeDate(repo.updatedAt)}</span>
+      </div>
+    `;
+    btn.addEventListener('click', () => {
+      els.repoInput.value = repo.fullName;
+      analyzeRepository(repo.fullName);
+    });
+    els.userReposGrid.appendChild(btn);
+  }
+}
+
 async function analyzeRepository(rawInput, { updateUrl = true } = {}) {
   const parsed = parseRepoInput(rawInput);
   if (!parsed) {
@@ -333,6 +444,9 @@ async function analyzeRepository(rawInput, { updateUrl = true } = {}) {
     });
     upsertHistory(report);
     renderReport(report);
+    if (!els.userReposPanel.classList.contains('hidden')) {
+      renderUserReposGrid();
+    }
     hideStatus();
 
     if (updateUrl) {
@@ -345,7 +459,7 @@ async function analyzeRepository(rawInput, { updateUrl = true } = {}) {
   } finally {
     state.isLoading = false;
     els.analyzeBtn.disabled = false;
-    els.analyzeBtnText.textContent = 'Analyze Repo';
+    els.analyzeBtnText.textContent = 'Analyze';
   }
 }
 
@@ -392,15 +506,23 @@ function escapeAttr(str) {
 // Event listeners
 els.repoForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  analyzeRepository(els.repoInput.value);
+  handleSearch(els.repoInput.value);
 });
 
 document.querySelectorAll('.preset-chip').forEach((chip) => {
   chip.addEventListener('click', () => {
     const repo = chip.getAttribute('data-repo');
     els.repoInput.value = repo;
-    analyzeRepository(repo);
+    handleSearch(repo);
   });
+});
+
+els.userReposFilter.addEventListener('input', () => {
+  renderUserReposGrid();
+});
+
+els.closeUserReposBtn.addEventListener('click', () => {
+  els.userReposPanel.classList.add('hidden');
 });
 
 els.themeToggle.addEventListener('click', () => {
@@ -459,6 +581,7 @@ els.exportMdBtn.addEventListener('click', async () => {
 els.shareLinkBtn.addEventListener('click', async () => {
   if (!state.currentReport) return;
   const shareUrl = new URL(window.location.href);
+  shareUrl.searchParams.delete('user');
   shareUrl.searchParams.set('repo', state.currentReport.fullName);
   try {
     await navigator.clipboard.writeText(shareUrl.toString());
@@ -482,10 +605,17 @@ updateTokenButton();
 
 const params = new URLSearchParams(window.location.search);
 const initialRepo = params.get('repo');
+const initialUser = params.get('user');
 if (initialRepo && parseRepoInput(initialRepo)) {
   els.repoInput.value = initialRepo;
   renderReport(getSampleReport());
   analyzeRepository(initialRepo, { updateUrl: false });
+} else if (initialUser && parseSearchInput(initialUser)?.type === 'user') {
+  els.repoInput.value = initialUser;
+  const sample = getSampleReport();
+  upsertHistory(sample);
+  renderReport(sample);
+  loadUserRepos(initialUser, { updateUrl: false });
 } else {
   const sample = getSampleReport();
   els.repoInput.value = sample.fullName;

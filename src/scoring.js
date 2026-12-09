@@ -26,6 +26,31 @@ export function parseRepoInput(raw) {
   return null;
 }
 
+export function parseSearchInput(raw) {
+  const repoTarget = parseRepoInput(raw);
+  if (repoTarget) {
+    return { type: 'repo', ...repoTarget };
+  }
+
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/^@/, '').replace(/\/+$/, '');
+  if (!trimmed) return null;
+
+  // Match github.com/<username>
+  const userUrlMatch = trimmed.match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]+)$/i);
+  if (userUrlMatch) {
+    return { type: 'user', username: userUrlMatch[1] };
+  }
+
+  // Match bare GitHub username / org name
+  const userMatch = trimmed.match(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/);
+  if (userMatch) {
+    return { type: 'user', username: trimmed };
+  }
+
+  return null;
+}
+
 export function analyzeReadme(markdown) {
   if (!markdown || !markdown.trim()) {
     return {
